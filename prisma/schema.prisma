@@ -1,0 +1,217 @@
+// prisma/schema.prisma
+// ASPICE 4.0 改造：客户需求 → 系统需求 → 软件需求 → 测试用例 + 追溯矩阵
+// 同时支持公共项目 / Fork 模型
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"  // 生产可换 mysql/postgresql
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id               String    @id @default(uuid())
+  email            String    @unique
+  passwordHash     String
+  name             String?
+  resetToken       String?   // 密码重置令牌 (sha256 hex)
+  resetTokenExpires DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+  projects         Project[]
+  projectViews     ProjectViewer[]   // 用户作为白名单的可见项目
+}
+
+model Project {
+  id          String   @id @default(uuid())
+  name        String
+  description String?
+  // requirementDoc: 源文档（PDF 提取后的纯文本 / 用户原始粘贴），ASPICE 派生 CRS 用
+  requirementDoc String?
+
+  // === Legacy fields (保留以便向后兼容老项目；ASPICE 数据走下方 7 张新表) ===
+  // v1 阶段这些字段不再被新流程写入，但已存在数据保留。后续迁移脚本会处理。
+  userStories    String?  // LEGACY: 迁移到 SrsItem 表，请使用 /api/aspice/derive-srs
+  entities       String?  // LEGACY: 迁移到 SwrsItem 表，请使用 /api/aspice/derive-swrs
+  dbDesign       String?  // LEGACY: 不再使用 — 测试用例走 TestCase 表
+
+  // === 公共项目 + Fork 机制 ===
+  visibility   String   @default("private")  // "private" | "public"
+  forkedFromId String?
+  forkedFrom   Project?  @relation("Forks", fields: [forkedFromId], references: [id])
+  forks        Project[] @relation("Forks")
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // ASPICE 关联
+  crsItems   CrsItem[]
+  srsItems   SrsItem[]
+  swrsItems  SwrsItem[]
+  testCases  TestCase[]
+  openIssues OpenIssue[]
+  aiRuns     AiRun[]
+  viewers    ProjectViewer[]
+
+  @@index([userId])
+  @@index([visibility])
+  @@index([forkedFromId])
+}
+
+// 公共项目的可见性白名单（可选，visibility=public + ACL 空 = 任何人可见）
+model ProjectViewer {
+  projectId String
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  addedAt   DateTime @default(now())
+
+  @@id([projectId, userId])
+}
+
+// ========== ASPICE 4.0 需求模型 ==========
+
+// 客户需求（Customer Requirements）
+model CrsItem {
+  id        String   @id @default(uuid())
+  projectId String
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  refId     String              // "CRS-0001" — unique per project, not global
+  statement String              // "The customer shall ..."
+  domain    String              // Functional | Diagnostic | Communication | Interface | Safety | Security | Calibration | Timing | Data | Resource
+  sourceRef String?             // 客户原始文档 + 页码/章节
+  rationale String?             // 来源/理由（Sys.1 要求追溯）
+  priority  String              @default("must")  // must | should | may
+  status    String              @default("Draft") // Draft | Accepted | Needs Clarification | Rejected
+  issue     String?             // OI-xxxx ref or null
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  derivedSrsItems SrsItem[]   // 反向追溯：哪些 SRS 派生自这条 CRS
+
+  @@index([projectId])
+  @@index([status])
+  @@unique([projectId, refId])
+}
+
+// 系统需求（System Requirements）
+model SrsItem {
+  id           String   @id @default(uuid())
+  projectId    String
+  project      Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  refId        String              // "SRS-0001" — unique per project
+  statement    String              // "The system shall ..."
+  domain       String              // 与 CrsItem.domain 同样的域枚举
+  parentCrsId  String?
+  parentCrs    CrsItem? @relation(fields: [parentCrsId], references: [id])
+  derived      String              @default("No")    // No | Yes | Partial
+  rationale    String
+  verificationMethod String       @default("Unknown")  // Review | Analysis | Inspection | Test | Demonstration | Unknown
+  status       String              @default("Draft")   // Draft | Accepted | Needs Clarification | Rejected
+  issue        String?
+
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  derivedSwrsItems SwrsItem[]
+
+  @@index([projectId])
+  @@index([status])
+  @@index([parentCrsId])
+  @@unique([projectId, refId])
+}
+
+// 软件需求（Software Requirements）
+model SwrsItem {
+  id              String   @id @default(uuid())
+  projectId       String
+  project         Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  refId           String              // "SWRS-0001" — unique per project
+  statement       String              // "The software shall ..."
+  domain          String
+  parentSrsId     String?
+  parentSrs       SrsItem? @relation(fields: [parentSrsId], references: [id])
+  softwareBoundary String             @default("Unknown")  // Application | Diagnostic | Platform | Communication Stack | Safety | Cyber | Calibration | SW-HW Interface | Unknown
+  derived         String             @default("No")   // No | Yes | Partial
+  rationale       String
+  verificationMethod String          @default("Unknown")
+  status          String             @default("Draft")
+  issue           String?
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  testCases TestCase[]
+
+  @@index([projectId])
+  @@index([status])
+  @@index([parentSrsId])
+  @@unique([projectId, refId])
+}
+
+// 测试用例（ASPICE SwE.4/5/6）
+model TestCase {
+  id            String   @id @default(uuid())
+  projectId     String
+  project       Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  refId         String              // "TC-0001" — unique per project
+  title         String
+  parentSwrsId  String?
+  parentSwrs    SwrsItem? @relation(fields: [parentSwrsId], references: [id])
+  testType      String             @default("Unit")  // Unit (SwE.4) | Integration (SwE.5) | Qualification (SwE.6)
+  precondition  String?
+  steps         String             // JSON: [{step, expected}]
+  expectedResult String
+  status        String             @default("Draft")  // Draft | Approved | Passed | Failed
+
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([projectId])
+  @@index([parentSwrsId])
+  @@unique([projectId, refId])
+}
+
+// 开放问题（贯穿 CRS/SRS/SWRS 四层，ASPICE 要求显式记录）
+model OpenIssue {
+  id          String   @id @default(uuid())
+  projectId   String
+  project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  refId       String              // "OI-0001" — unique per project
+  scope       String              // CRS | SRS | SWRS | Cross
+  linkedRef   String?             // 关联项的 refId (CRS-0001)
+  description String
+  status      String              @default("Open")  // Open | Resolved | Deferred
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([projectId])
+  @@index([status])
+  @@unique([projectId, refId])
+}
+
+// AI 生成审计（每次 AI 调用一条，便于 ASPICE 评估追溯）
+model AiRun {
+  id            String    @id @default(uuid())
+  projectId     String
+  project       Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  runType       String              // "extract_crs" | "derive_srs" | "derive_swrs" | "generate_tests" | "fork"
+  inputSnapshot String              // 输入快照（JSON 字符串）
+  promptSummary String              // prompt 摘要（不存全文）
+  outputSummary String?             // 简短描述生成了什么
+  modelName     String
+  startedAt     DateTime  @default(now())
+  finishedAt    DateTime?
+  status        String              @default("running")  // running | success | failed
+  errorMessage  String?
+
+  @@index([projectId, runType])
+  @@index([status])
+}
