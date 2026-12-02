@@ -82,7 +82,7 @@ export const action: ActionFunction = async ({ request }) => {
 
     try {
       const user = await register({ email, password, name });
-      return createUserSession(user.id, redirectTo);
+      return createUserSession(user.id, redirectTo, request);
     } catch (error) {
       if (error instanceof Error && error.message.includes("已存在")) {
         return json<ActionData>(

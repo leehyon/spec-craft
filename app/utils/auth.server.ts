@@ -58,14 +58,18 @@ export async function login({ email, password }: LoginForm) {
   }
 }
 
-export async function createUserSession(userId: string, redirectTo: string) {
+export async function createUserSession(
+  userId: string,
+  redirectTo: string,
+  request?: Request
+) {
   try {
     // 直接凭空创建一个空 session (不依赖 host)
     const session = await sessionStorage.getSession();
     session.set("userId", userId);
     return redirect(redirectTo, {
       headers: {
-        "Set-Cookie": await commitSession(session),
+        "Set-Cookie": await commitSession(session, request),
       },
     });
   } catch (error) {
@@ -135,7 +139,7 @@ export async function logout(request: Request) {
     // 设置明确的 Cookie 过期时间
     return redirect("/", {
       headers: {
-        "Set-Cookie": await destroySession(session),
+        "Set-Cookie": await destroySession(session, request),
       },
     });
   } catch (error) {
