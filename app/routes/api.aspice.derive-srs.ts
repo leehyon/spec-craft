@@ -7,6 +7,7 @@ import { requireProjectAccess } from "~/utils/auth.server";
 import { db } from "~/utils/db.server";
 import { callLlmForJsonArray, createWithRefId, type LlmJsonItem } from "~/utils/aspice/llm.server";
 import { SYSTEM_DERIVE_SRS } from "~/utils/aspice/prompts.server";
+import { SrsItemsLlmSchema } from "~/utils/aspice/schemas";
 
 export const action: ActionFunction = async ({ request }) => {
   if (request.method !== "POST") {
@@ -50,7 +51,7 @@ export const action: ActionFunction = async ({ request }) => {
   const crsJson = sourceCrs.map((c) => ({
     refId: c.refId,
     statement: c.statement,
-    domain: c.domain,
+    category: c.category,
     sourceRef: c.sourceRef,
     rationale: c.rationale,
     priority: c.priority,
@@ -73,6 +74,7 @@ ${JSON.stringify(crsJson, null, 2)}
       runType: "derive_srs",
       systemPrompt: SYSTEM_DERIVE_SRS,
       userPrompt: userText,
+      schema: SrsItemsLlmSchema,
       promptSummary: `derive SRS from ${sourceCrs.length} CRS`,
       inputSnapshot: JSON.stringify({ crsCount: sourceCrs.length }),
     });
@@ -94,14 +96,14 @@ ${JSON.stringify(crsJson, null, 2)}
     for (const row of raw) {
       if (!row.statement || typeof row.statement !== "string") continue;
       const parentCrsId =
-        typeof row.parentCrsId === "string" ? crsIdMap.get(row.parentCrsId) ?? null : null;
+        typeof row.parentCrsRef === "string" ? crsIdMap.get(row.parentCrsRef) ?? null : null;
       const created = await createWithRefId("SRS", project.id, (refId) =>
         db.srsItem.create({
         data: {
           projectId: project.id,
           refId,
           statement: String(row.statement),
-          domain: String(row.domain || "Functional"),
+          category: String(row.category),
           parentCrsId,
           derived: String(row.derived || "Yes"),
           rationale: String(row.rationale || ""),
@@ -115,7 +117,7 @@ ${JSON.stringify(crsJson, null, 2)}
         id: created.id,
         refId: created.refId,
         statement: created.statement,
-        domain: created.domain,
+        category: created.category,
         parentCrsId: created.parentCrsId,
         derived: created.derived,
         rationale: created.rationale,

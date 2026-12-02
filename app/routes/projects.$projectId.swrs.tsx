@@ -24,7 +24,7 @@ export const loader: LoaderFunction = async ({ request, params }) => {
     id: r.id,
     refId: r.refId,
     statement: r.statement,
-    domain: r.domain,
+    category: r.category,
     status: r.status,
     softwareBoundary: r.softwareBoundary,
     derived: r.derived,
@@ -107,7 +107,7 @@ export default function SwrsTab() {
   const ctx = useOutletContext<OutletCtx>();
 
   const columns: Column[] = [
-    { key: "domain", label: "Domain", width: "w-24" },
+    { key: "category", label: "Category", width: "w-24" },
     { key: "softwareBoundary", label: "SW Boundary", width: "w-36", hideOnMobile: true },
     { key: "derived", label: "Derived", width: "w-20", hideOnMobile: true },
     { key: "verificationMethod", label: "Verify", width: "w-24", hideOnMobile: true },

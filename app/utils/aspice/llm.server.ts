@@ -2,29 +2,34 @@
 // ASPICE 流程的 LLM 调用封装：
 //   - 用 system prompt 调 openai.server.complete()
 //   - 强制 JSON 输出
-//   - 自动写 AiRun 审计行
+//   - zod schema 校验字段 / 枚举 / 长度
+//   - 自动写 AiRun 审计行（含 soft warning）
 //   - 自动分配 refId (CRS-0001, SRS-0001, ...) 续号
+import { z } from "zod";
 import { db } from "~/utils/db.server";
 import { complete as llmComplete } from "~/utils/openai.server";
+import { checkSoftWarnings, formatZodError } from "./schemas";
 
 export type RunType = "extract_crs" | "derive_srs" | "derive_swrs" | "generate_tests";
 
 export type LlmJsonItem = Record<string, unknown> & { refId?: string };
 
 /**
- * 调用 LLM 拿 JSON 数组，并写 AiRun 审计行。
- * 返回数组；parse 失败时抛错（route 层会捕获并 502）。
+ * 调用 LLM 拿 JSON 数组，zod schema 校验字段，并写 AiRun 审计行。
+ * 返回数组；parse / validate 失败时抛错（route 层会捕获并 502）。
  */
-export async function callLlmForJsonArray(opts: {
+export async function callLlmForJsonArray<T>(opts: {
   projectId: string;
   runType: RunType;
   systemPrompt: string;
   userPrompt: string;
+  /** zod array schema，用于字段校验 */
+  schema: z.ZodType<T[]>;
   /** 用于 prompt 摘要的简短描述（不存完整 prompt） */
   promptSummary: string;
   /** 用于审计的输入快照（JSON 字符串，长度自己控制） */
   inputSnapshot: string;
-}): Promise<LlmJsonItem[]> {
+}): Promise<T[]> {
   // 写 AiRun (running)
   const run = await db.aiRun.create({
     data: {
@@ -45,23 +50,36 @@ export async function callLlmForJsonArray(opts: {
       // 给足够 output budget，避免 reasoning 模式下正文被截断
       maxTokens: 32_768,
     });
-    const parsed = parseJsonArray(text);
+    const rawItems = parseJsonArray(text);
+
+    // zod 字段校验（第二个 < 0 才走 object fallback 的情况已被 parseJsonArray 兜底）
+    const validation = opts.schema.safeParse(rawItems);
+    if (!validation.success) {
+      const msg = formatZodError(validation.error, rawItems);
+      throw new ValidationError(msg, rawItems);
+    }
+
+    // soft warnings (statement > 2000 chars, etc.)
+    const softWarns = checkSoftWarnings(rawItems);
+
     await db.aiRun.update({
       where: { id: run.id },
       data: {
         status: "success",
         finishedAt: new Date(),
-        outputSummary: `parsed ${parsed.length} item(s)`,
+        outputSummary: `parsed ${validation.data.length} item(s)`,
+        validationWarn: softWarns.length > 0 ? JSON.stringify(softWarns) : null,
       },
     });
-    return parsed;
+    return validation.data;
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error);
-    // 把原始 LLM 输出和长度也存到 audit，方便排查 parse 失败
+    const isValidation = error instanceof ValidationError;
     const diagnostic =
       msg +
       `\n\n[LLM output length: ${text.length}]` +
-      `\n[LLM output preview]: ${text.slice(0, 800)}`;
+      `\n[LLM output preview]: ${text.slice(0, 800)}` +
+      (isValidation ? `\n[Raw items]: ${JSON.stringify(error.rawItems).slice(0, 800)}` : "");
     try {
       await db.aiRun.update({
         where: { id: run.id },
@@ -75,19 +93,17 @@ export async function callLlmForJsonArray(opts: {
       console.error("[callLlmForJsonArray] failed to write audit:", auditErr);
       // 即使 audit 写不进去，也要把原 error 抛出去
     }
-    try {
-      await db.aiRun.update({
-        where: { id: run.id },
-        data: {
-          status: "failed",
-          finishedAt: new Date(),
-          errorMessage: diagnostic.slice(0, 2000),
-        },
-      });
-    } catch (auditErr) {
-      console.error("[callLlmForJsonArray] failed to write audit:", auditErr);
-    }
     throw error;
+  }
+}
+
+/**
+ * 校验失败专用 Error。带 rawItems 字段以便 route 层错误展示。
+ */
+export class ValidationError extends Error {
+  constructor(message: string, public rawItems: unknown[]) {
+    super(message);
+    this.name = "ValidationError";
   }
 }
 

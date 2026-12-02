@@ -7,6 +7,7 @@ import { requireProjectAccess } from "~/utils/auth.server";
 import { db } from "~/utils/db.server";
 import { callLlmForJsonArray, createWithRefId, type LlmJsonItem } from "~/utils/aspice/llm.server";
 import { SYSTEM_GENERATE_TESTS } from "~/utils/aspice/prompts.server";
+import { TestCasesLlmSchema } from "~/utils/aspice/schemas";
 
 export const action: ActionFunction = async ({ request }) => {
   if (request.method !== "POST") {
@@ -48,7 +49,7 @@ export const action: ActionFunction = async ({ request }) => {
   const swrsJson = sourceSwrs.map((s) => ({
     refId: s.refId,
     statement: s.statement,
-    domain: s.domain,
+    category: s.category,
     parentSrsId: s.parentSrsId,
     softwareBoundary: s.softwareBoundary,
     rationale: s.rationale,
@@ -72,6 +73,7 @@ ${JSON.stringify(swrsJson, null, 2)}
       runType: "generate_tests",
       systemPrompt: SYSTEM_GENERATE_TESTS,
       userPrompt: userText,
+      schema: TestCasesLlmSchema,
       promptSummary: `generate tests from ${sourceSwrs.length} SWRS`,
       inputSnapshot: JSON.stringify({ swrsCount: sourceSwrs.length }),
     });
@@ -92,7 +94,7 @@ ${JSON.stringify(swrsJson, null, 2)}
       const title = String(row.title || row.statement || "");
       if (!title) continue;
       const parentSwrsId =
-        typeof row.parentSwrsId === "string" ? swrsIdMap.get(row.parentSwrsId) ?? null : null;
+        typeof row.parentSwrsRef === "string" ? swrsIdMap.get(row.parentSwrsRef) ?? null : null;
       const created = await createWithRefId("TC", project.id, (refId) =>
         db.testCase.create({
         data: {
@@ -102,7 +104,7 @@ ${JSON.stringify(swrsJson, null, 2)}
           testType: String(row.testType || "Unit"),
           parentSwrsId,
           precondition: row.precondition ? String(row.precondition) : null,
-          steps: "[]", // TODO: 让 LLM 在 userText 里生成结构化步骤
+          steps: JSON.stringify(row.steps ?? []),
           expectedResult: String(row.expectedResult || ""),
           status: String(row.status || "Draft"),
         },

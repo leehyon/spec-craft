@@ -15,6 +15,14 @@ const QUALITY_PREAMBLE = `
 - 如果原文信息缺失或不可验证，必须在 issue 字段标 OI-xxxx，status 设 Needs Clarification
 - 严禁杜撰：定时阈值、单位、操作模式、接口定义、诊断 negative response code 等只能来自源文档
 - ISO/IEC/IEEE 29148 风格：necessary / unambiguous / verifiable / traceable / consistent
+
+输出字段约束（违反 = 服务端拒绝）：
+- statement: 必填，10-4000 字符。短于 10 字符视为无效。
+- category: 必填，10 个枚举之一 — Functional / Diagnostic / Communication / Interface / Safety / Security / Calibration / Timing / Data / Resource。
+  如果 10 个都不覆盖，写最接近的并在 rationale 注明。
+- priority: 必填，4 个枚举之一 — must / should / may / UNSPECIFIED。
+  不确定 → UNSPECIFIED（不要乱猜 must/should）。
+- 漏填任何字段 = 校验失败。不要用空字符串 "" 偷懒。
 `.trim();
 
 // ========== 1) 客户需求提取 (PDF/文本 → CRS) ==========
@@ -30,10 +38,10 @@ export const SYSTEM_EXTRACT_CRS = `
 每条 CRS 必须包含字段：
 - refId: 稳定标识符，从 CRS-0001 起递增（前端已展示的数字保持唯一）
 - statement: 一句 shall 语句，表达客户视角的需求
-- domain: Functional | Diagnostic | Communication | Interface | Safety | Security | Calibration | Timing | Data | Resource
+- category: 10 个枚举之一 — Functional / Diagnostic / Communication / Interface / Safety / Security / Calibration / Timing / Data / Resource
 - sourceRef: 文档 + 章节 / 页码（多文档格式："<doc-id>: <section>"）。无来源时填空字符串 ""
 - rationale: 这条需求为何存在（客户业务目标、法规要求、合同约定）
-- priority: must | should | may
+- priority: must | should | may | UNSPECIFIED（不确定 → UNSPECIFIED）
 - status: Draft
 - issue: 信息缺失时填 OI-xxxx，否则填空字符串 ""
 
@@ -48,8 +56,9 @@ export const SYSTEM_DERIVE_SRS = `
 每条 SRS 必须包含字段：
 - refId: 从 SRS-0001 起递增
 - statement: 一句 shall 语句，描述系统级行为/约束（不是软件内部设计）
-- domain: 与 CRS 同样的 domain 枚举
-- parentCrsId: 派生的源 CRS refId（如有多个用数组 ["CRS-0001","CRS-0003"]，单一则单字符串）
+- category: 与 CRS 同样的 10 选 1 枚举（Functional / Diagnostic / Communication / Interface / Safety / Security / Calibration / Timing / Data / Resource）
+- parentCrsRef: 派生的源 CRS refId（如有多个用数组 ["CRS-0001","CRS-0003"]，单一则单字符串）
+- priority: must | should | may | UNSPECIFIED
 - derived: No（直接搬运）/ Yes（综合多处）/ Partial（部分派生）
 - rationale: 为何这条 SRS 存在，它如何 refine 父 CRS
 - verificationMethod: Review | Analysis | Inspection | Test | Demonstration | Unknown
@@ -64,7 +73,7 @@ export const SYSTEM_DERIVE_SRS = `
 5. 不要重复搬运 CRS 文本到 statement
 
 输出严格 JSON 数组（即使只有 1 条也是数组）。格式示例：
-[{"refId":"SRS-0001","statement":"The system shall ...","domain":"Functional","parentCrsId":"CRS-0001","derived":"Yes","rationale":"...","verificationMethod":"Test","status":"Draft","issue":""}]
+[{"refId":"SRS-0001","statement":"The system shall ...","category":"Functional","parentCrsRef":"CRS-0001","priority":"must","derived":"Yes","rationale":"...","verificationMethod":"Test","status":"Draft","issue":""}]
 `.trim() + "\n\n" + QUALITY_PREAMBLE;
 
 // ========== 3) 软件需求派生 (SRS → SWRS) ==========
@@ -75,8 +84,9 @@ export const SYSTEM_DERIVE_SWRS = `
 每条 SWRS 必须包含字段：
 - refId: 从 SWRS-0001 起递增
 - statement: 一句 shall 语句，描述**软件可观察行为**（不是内部设计）
-- domain: 与 SRS 同样的枚举
-- parentSrsId: 单字符串（单一父 SRS）
+- category: 与 SRS 同样的 10 选 1 枚举
+- parentSrsRef: 单字符串（单一父 SRS）
+- priority: must | should | may | UNSPECIFIED
 - softwareBoundary: Application Software | Diagnostic Software | Platform Software | Communication Stack | Safety Software | Cybersecurity Software | Calibration/Configuration | SW-HW Interface | Unknown
 - derived: No / Yes / Partial（默认 Yes — 从 SRS 综合得到）
 - rationale: 它如何 refine 父 SRS 的软件层行为
@@ -110,7 +120,7 @@ export const SYSTEM_GENERATE_TESTS = `
 每条 TestCase 必须包含字段：
 - refId: 从 TC-0001 起递增
 - title: 一句话描述测试目的
-- parentSwrsId: 单字符串（单一父 SWRS）
+- parentSwrsRef: 单字符串（单一父 SWRS）
 - testType: Unit (SwE.4) | Integration (SwE.5) | Qualification (SwE.6)
 - precondition: 测试前提条件（环境、初始状态、前置步骤）
 - steps: 严格 JSON 字符串（数组的 JSON.stringify），结构：

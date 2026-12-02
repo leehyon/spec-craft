@@ -83,10 +83,10 @@ model CrsItem {
   project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
   refId     String              // "CRS-0001" — unique per project, not global
   statement String              // "The customer shall ..."
-  domain    String              // Functional | Diagnostic | Communication | Interface | Safety | Security | Calibration | Timing | Data | Resource
+  category  String              // Functional | Diagnostic | Communication | Interface | Safety | Security | Calibration | Timing | Data | Resource
   sourceRef String?             // 客户原始文档 + 页码/章节
   rationale String?             // 来源/理由（Sys.1 要求追溯）
-  priority  String              @default("must")  // must | should | may
+  priority  String              @default("UNSPECIFIED")  // must | should | may | UNSPECIFIED
   status    String              @default("Draft") // Draft | Accepted | Needs Clarification | Rejected
   issue     String?             // OI-xxxx ref or null
 
@@ -107,7 +107,7 @@ model SrsItem {
   project      Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
   refId        String              // "SRS-0001" — unique per project
   statement    String              // "The system shall ..."
-  domain       String              // 与 CrsItem.domain 同样的域枚举
+  category     String              // 与 CrsItem.category 同样的枚举
   parentCrsId  String?
   parentCrs    CrsItem? @relation(fields: [parentCrsId], references: [id])
   derived      String              @default("No")    // No | Yes | Partial
@@ -134,7 +134,7 @@ model SwrsItem {
   project         Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
   refId           String              // "SWRS-0001" — unique per project
   statement       String              // "The software shall ..."
-  domain          String
+  category        String
   parentSrsId     String?
   parentSrs       SrsItem? @relation(fields: [parentSrsId], references: [id])
   softwareBoundary String             @default("Unknown")  // Application | Diagnostic | Platform | Communication Stack | Safety | Cyber | Calibration | SW-HW Interface | Unknown
@@ -211,6 +211,7 @@ model AiRun {
   finishedAt    DateTime?
   status        String              @default("running")  // running | success | failed
   errorMessage  String?
+  validationWarn String?            // JSON array of soft warnings (e.g. statement > 2000 chars)
 
   @@index([projectId, runType])
   @@index([status])

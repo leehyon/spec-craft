@@ -27,7 +27,7 @@ export const loader: LoaderFunction = async ({ request, params }) => {
     id: r.id,
     refId: r.refId,
     statement: r.statement,
-    domain: r.domain,
+    category: r.category,
     status: r.status,
     derived: r.derived,
     verificationMethod: r.verificationMethod,
@@ -88,7 +88,7 @@ export default function SrsTab() {
   const ctx = useOutletContext<OutletCtx>();
 
   const columns: Column[] = [
-    { key: "domain", label: "Domain", width: "w-24" },
+    { key: "category", label: "Category", width: "w-24" },
     { key: "derived", label: "Derived", width: "w-20" },
     { key: "verificationMethod", label: "Verify", width: "w-24", hideOnMobile: true },
     { key: "parentCrsRefId", label: "Parent CRS", width: "w-28", hideOnMobile: true },

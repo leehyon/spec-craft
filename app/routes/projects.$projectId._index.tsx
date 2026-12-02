@@ -42,7 +42,7 @@ export const loader: LoaderFunction = async ({ request, params }) => {
     id: c.id,
     refId: c.refId,
     statement: c.statement,
-    domain: c.domain,
+    category: c.category,
     status: c.status,
     priority: c.priority,
     sourceRef: c.sourceRef ?? "",
@@ -205,7 +205,7 @@ export default function CrsTab() {
   const [polishing, setPolishing] = useState(false);
 
   const columns: Column[] = [
-    { key: "domain", label: "Domain", width: "w-28" },
+    { key: "category", label: "Category", width: "w-28" },
     { key: "priority", label: "Priority", width: "w-20", hideOnMobile: true },
     { key: "sourceRef", label: "Source", width: "w-32", hideOnMobile: true },
   ];

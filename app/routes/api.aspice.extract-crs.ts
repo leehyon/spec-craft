@@ -9,6 +9,7 @@ import { requireProjectAccess } from "~/utils/auth.server";
 import { db } from "~/utils/db.server";
 import { callLlmForJsonArray, createWithRefId, type LlmJsonItem } from "~/utils/aspice/llm.server";
 import { SYSTEM_EXTRACT_CRS } from "~/utils/aspice/prompts.server";
+import { CrsItemsLlmSchema } from "~/utils/aspice/schemas";
 
 export const action: ActionFunction = async ({ request }) => {
   if (request.method !== "POST") {
@@ -59,6 +60,7 @@ ${body.sourceText.slice(0, 50_000)}
       runType: "extract_crs",
       systemPrompt: SYSTEM_EXTRACT_CRS,
       userPrompt: userText,
+      schema: CrsItemsLlmSchema,
       promptSummary: `extract CRS from ${body.sourceText.length} chars`,
       inputSnapshot: JSON.stringify({ length: body.sourceText.length }),
     });
@@ -75,6 +77,8 @@ ${body.sourceText.slice(0, 50_000)}
   }
 
   // 持久化：分配 refId + insert（带 race-condition retry）
+  // 注意：zod 校验已保证 category / priority / statement 必填且有效。
+  // 这里 String() 兜底仅防 schema 升级留漏洞，理论上不会触发。
   const items: LlmJsonItem[] = [];
   try {
   for (const row of raw) {
@@ -85,10 +89,10 @@ ${body.sourceText.slice(0, 50_000)}
           projectId: project.id,
           refId,
           statement: String(row.statement),
-          domain: String(row.domain || "Functional"),
+          category: String(row.category),
           sourceRef: row.sourceRef ? String(row.sourceRef) : null,
           rationale: row.rationale ? String(row.rationale) : null,
-          priority: String(row.priority || "must"),
+          priority: String(row.priority),
           status: String(row.status || "Draft"),
           issue: row.issue ? String(row.issue) : null,
         },
@@ -98,7 +102,7 @@ ${body.sourceText.slice(0, 50_000)}
       id: created.id,
       refId: created.refId,
       statement: created.statement,
-      domain: created.domain,
+      category: created.category,
       sourceRef: created.sourceRef,
       rationale: created.rationale,
       priority: created.priority,

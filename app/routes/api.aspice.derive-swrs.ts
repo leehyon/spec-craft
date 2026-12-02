@@ -7,6 +7,7 @@ import { requireProjectAccess } from "~/utils/auth.server";
 import { db } from "~/utils/db.server";
 import { callLlmForJsonArray, createWithRefId, type LlmJsonItem } from "~/utils/aspice/llm.server";
 import { SYSTEM_DERIVE_SWRS } from "~/utils/aspice/prompts.server";
+import { SwrsItemsLlmSchema } from "~/utils/aspice/schemas";
 
 export const action: ActionFunction = async ({ request }) => {
   if (request.method !== "POST") {
@@ -49,7 +50,7 @@ export const action: ActionFunction = async ({ request }) => {
   const srsJson = sourceSrs.map((s) => ({
     refId: s.refId,
     statement: s.statement,
-    domain: s.domain,
+    category: s.category,
     parentCrsId: s.parentCrsId,
     derived: s.derived,
     rationale: s.rationale,
@@ -72,6 +73,7 @@ ${JSON.stringify(srsJson, null, 2)}
       runType: "derive_swrs",
       systemPrompt: SYSTEM_DERIVE_SWRS,
       userPrompt: userText,
+      schema: SwrsItemsLlmSchema,
       promptSummary: `derive SWRS from ${sourceSrs.length} SRS`,
       inputSnapshot: JSON.stringify({ srsCount: sourceSrs.length }),
     });
@@ -92,14 +94,14 @@ ${JSON.stringify(srsJson, null, 2)}
     for (const row of raw) {
       if (!row.statement || typeof row.statement !== "string") continue;
       const parentSrsId =
-        typeof row.parentSrsId === "string" ? srsIdMap.get(row.parentSrsId) ?? null : null;
+        typeof row.parentSrsRef === "string" ? srsIdMap.get(row.parentSrsRef) ?? null : null;
       const created = await createWithRefId("SWRS", project.id, (refId) =>
         db.swrsItem.create({
         data: {
           projectId: project.id,
           refId,
           statement: String(row.statement),
-          domain: String(row.domain || "Functional"),
+          category: String(row.category),
           parentSrsId,
           softwareBoundary: String(row.softwareBoundary || "Application"),
           derived: String(row.derived || "Yes"),
@@ -114,7 +116,7 @@ ${JSON.stringify(srsJson, null, 2)}
         id: created.id,
         refId: created.refId,
         statement: created.statement,
-        domain: created.domain,
+        category: created.category,
         parentSrsId: created.parentSrsId,
         softwareBoundary: created.softwareBoundary,
         derived: created.derived,
